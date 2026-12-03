@@ -1,19 +1,33 @@
-
 import socket
+import csv
+import struct
 
-HOST = "127.0.0.1"
-PORT = 65432
 
-# Create a TCP socket
+# Function to receive exact number of bytes
+def receive_data(conn, size):
+    data = b""
+
+    while len(data) < size:
+        packet = conn.recv(size - len(data))
+
+        if not packet:
+            raise ConnectionError("Connection closed")
+
+        data += packet
+
+    return data
+
+
+# Create TCP server socket
 server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-# Bind the socket to IP address and port
-server.bind((HOST, PORT))
+host = "0.0.0.0"
+port = 5000
 
-# Listen for client connections
+server.bind((host, port))
 server.listen(1)
 
-print("Server started...")
+print("Server started successfully.")
 print("Waiting for client connection...")
 
 # Accept client connection
@@ -21,37 +35,67 @@ conn, addr = server.accept()
 
 print("Client connected:", addr)
 
-# Send the first message to the client
-conn.sendall("Hii, I am Server\n".encode())
+# Send welcome message
+conn.sendall(b"Hii, I am server\n")
 
-reader = conn.makefile("r", encoding="utf-8")
+# Receive CSV file size
+file_size = struct.unpack("!Q", receive_data(conn, 8))[0]
 
-while True:
+# Receive CSV file
+csv_data = receive_data(conn, file_size)
 
-    # Receive message from client
-    data = reader.readline()
+with open("received_data.csv", "wb") as file:
+    file.write(csv_data)
 
-    if not data:
-        break
+print("CSV file received successfully.")
 
-    message = data.rstrip("\n")
+# Process received CSV file
+names = []
+marks = []
 
-    print("Client:", message)
+with open("received_data.csv", "r") as file:
+    reader = csv.DictReader(file)
 
-    if message.lower() == "exit":
-        break
+    for row in reader:
+        names.append(row["Name"])
+        marks.append(int(row["Marks"]))
 
-    # Send response to client
-    response = input("Server: ")
+# Calculate student marks statistics
+total_students = len(marks)
+total_marks = sum(marks)
+average_marks = total_marks / total_students
+highest_marks = max(marks)
+lowest_marks = min(marks)
 
-    conn.sendall((response + "\n").encode())
+topper = names[marks.index(highest_marks)]
 
-    if response.lower() == "exit":
-        break
+# Generate result text file
+with open("result.txt", "w") as file:
+    file.write("STUDENT MARKS ANALYSIS REPORT\n")
+    file.write("=" * 35 + "\n")
 
-# Close the connection
-reader.close()
+    file.write(f"Total Students: {total_students}\n")
+    file.write(f"Total Marks: {total_marks}\n")
+    file.write(f"Average Marks: {average_marks:.2f}\n")
+    file.write(f"Highest Marks: {highest_marks}\n")
+    file.write(f"Lowest Marks: {lowest_marks}\n")
+    file.write(f"Topper: {topper}\n")
+
+print("CSV data processed successfully.")
+print("Result text file generated.")
+
+# Read result text file
+with open("result.txt", "rb") as file:
+    result_data = file.read()
+
+# Send text file size and content
+conn.sendall(struct.pack("!Q", len(result_data)))
+conn.sendall(result_data)
+
+print("Text file sent to client successfully.")
+
+# Close connection
 conn.close()
 server.close()
 
-print("Connection closed.")
+print("Server connection closed.")

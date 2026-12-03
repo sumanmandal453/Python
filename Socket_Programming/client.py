@@ -1,47 +1,69 @@
-
 import socket
+import struct
 
-HOST = "127.0.0.1"
-PORT = 65432
 
-# Create a TCP socket
+# Function to receive exact number of bytes
+def receive_data(conn, size):
+    data = b""
+
+    while len(data) < size:
+        packet = conn.recv(size - len(data))
+
+        if not packet:
+            raise ConnectionError("Connection closed")
+
+        data += packet
+
+    return data
+
+
+# Create TCP client socket
 client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
-# Connect to the server
-client.connect((HOST, PORT))
+# Enter the server machine's IP address
+host = input("Enter server IP address: ")
+port = 5000
 
-print("Connected to Server.")
+# Connect to server
+client.connect((host, port))
 
-reader = client.makefile("r", encoding="utf-8")
+print("Connected to server successfully.")
 
-# Receive the first message from server
-print("Server:", reader.readline().rstrip("\n"))
+# Receive welcome message
+message = b""
 
-while True:
+while not message.endswith(b"\n"):
+    message += receive_data(client, 1)
 
-    # Send message to server
-    message = input("Client: ")
+print("Server:", message.decode().strip())
 
-    client.sendall((message + "\n").encode())
+# Read CSV file
+with open("data.csv", "rb") as file:
+    csv_data = file.read()
 
-    if message.lower() == "exit":
-        break
+# Send CSV file size and content
+client.sendall(struct.pack("!Q", len(csv_data)))
+client.sendall(csv_data)
 
-    # Receive response from server
-    data = reader.readline()
+print("CSV file sent to server successfully.")
 
-    if not data:
-        break
+# Receive text file size
+file_size = struct.unpack("!Q", receive_data(client, 8))[0]
 
-    response = data.rstrip("\n")
+# Receive text file content
+result_data = receive_data(client, file_size)
 
-    print("Server:", response)
+# Save received text file
+with open("received_result.txt", "wb") as file:
+    file.write(result_data)
 
-    if response.lower() == "exit":
-        break
+print("Text file received from server successfully.")
 
-# Close the connection
-reader.close()
+# Display received result
+print("\nRECEIVED REPORT")
+print(result_data.decode())
+
+# Close client connection
 client.close()
 
-print("Connection closed.")
+print("Client connection closed.")
